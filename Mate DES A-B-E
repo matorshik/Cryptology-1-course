@@ -1,0 +1,169 @@
+#include <iostream>
+#include <string>
+#include <cstdint>
+#include <sstream>
+#include <vector>
+#include <windows.h>
+using namespace std;
+
+vector<uint64_t> parseMessage(const string& line) {
+    vector<uint64_t> blocks;
+    vector<int> bytes;
+
+    bool isHex = (line.find(' ') == string::npos && line.size() % 2 == 0);
+
+    if (isHex) {
+        for (size_t i = 0; i < line.size(); i += 2) {
+            bytes.push_back(stoi(line.substr(i, 2), nullptr, 16));
+        }
+    } else {
+        istringstream ss(line);
+        int b;
+        while (ss >> b) bytes.push_back(b & 0xFF);
+    }
+
+    int pad = (8 - bytes.size() % 8) % 8;
+    for (int i = 0; i < pad; i++) bytes.push_back(0);
+    for (size_t i = 0; i < bytes.size(); i += 8) {
+        uint64_t block = 0;
+        for (int j = 0; j < 8; j++)
+            block = (block << 8) | bytes[i + j];
+        blocks.push_back(block);
+    }
+    return blocks;
+}
+
+uint64_t expandKey(uint8_t key) {
+    uint64_t k = 0;
+    for (int i = 0; i < 8; i++)
+        k = (k << 8) | key;
+    return k;
+}
+
+uint32_t feistel(uint32_t R, uint64_t K) {
+    uint64_t expanded = ((uint64_t)R << 16) ^ R;
+    uint64_t mixed = expanded ^ K;
+    return (uint32_t)(mixed ^ (mixed >> 16)) & 0xFFFFFFFF;
+    /*Mate prime*/
+}
+
+void generateSubkeys(uint64_t key, uint64_t subkeys[16]) {
+    uint32_t C = (key >> 32) & 0x0FFFFFFF;
+    uint32_t D = key & 0x0FFFFFFF;
+    int shifts[] = {1,1,2,2,2,2,2,2,1,2,2,2,2,2,2,1};
+    for (int i = 0; i < 16; i++) {
+        C = ((C << shifts[i]) | (C >> (28 - shifts[i]))) & 0x0FFFFFFF;
+        D = ((D << shifts[i]) | (D >> (28 - shifts[i]))) & 0x0FFFFFFF;
+        subkeys[i] = ((uint64_t)C << 28) | D;
+    }
+}
+
+uint64_t des(uint64_t block, uint64_t subkeys[16], bool decrypt) {
+    uint32_t L = (block >> 32) & 0xFFFFFFFF;
+    uint32_t R = block & 0xFFFFFFFF;
+    for (int i = 0; i < 16; i++) {
+        int ki = decrypt ? 15 - i : i;
+        uint32_t tmp = R;
+        R = L ^ feistel(R, subkeys[ki]);
+        L = tmp;
+    }
+    return ((uint64_t)R << 32) | L;
+}
+
+void printBytes(uint64_t val) {
+    for (int i = 7; i >= 0; i--)
+        cout << (int)((val >> (i * 8)) & 0xFF) << (i > 0 ? " " : "\n");
+}
+
+string toAscii(uint64_t val) {
+    string s;
+    for (int i = 7; i >= 0; i--) {
+        char c = (val >> (i * 8)) & 0xFF;
+        s += (c >= 32 && c < 127) ? c : '.';
+    }
+    return s;
+}
+
+bool isPrintableBlock(uint64_t val) {
+    int printable = 0;
+    for (int i = 7; i >= 0; i--) {
+        char c = (val >> (i * 8)) & 0xFF;
+        if (c >= 32 && c < 127) printable++;
+    }
+    return printable >= 6;
+}
+
+int main() {
+    SetConsoleOutputCP(65001);
+    SetConsoleCP(65001);
+    int choice;
+    cout << "1 - Шифровать (Алиса)\n2 - Дешифровать (Боб)\n3 - Взломать (Ева)\n>";
+    cin >> choice;
+    cin.ignore();
+
+    cout << "Введите сообщение (байты через пробел): ";
+    string line;
+    getline(cin, line);
+    
+    if (choice == 1 || choice == 2) {
+        cout << "Введите ключ (0-255): ";
+        int keyVal;
+        cin >> keyVal;
+
+        uint64_t key = expandKey((uint8_t)keyVal);
+        uint64_t subkeys[16];
+        generateSubkeys(key, subkeys);
+
+        vector<uint64_t> blocks = parseMessage(line);
+
+        if (choice == 1) {
+            cout << "\nШифртекст (байты):\n";
+            for (auto& block : blocks) {
+                uint64_t cipher = des(block, subkeys, false);
+                printBytes(cipher);
+            }
+            cout << "Шифртекст (ASCII):\n";
+            for (auto& block : blocks) {
+                uint64_t cipher = des(block, subkeys, false);
+                cout << toAscii(cipher);
+            }
+            cout << "\n";
+        } else {
+            cout << "\nСообщение (ASCII): ";
+            for (auto& block : blocks)
+                cout << toAscii(des(block, subkeys, true));
+            cout << "\nБайты:\n";
+            for (auto& block : blocks)
+                printBytes(des(block, subkeys, true));
+        }
+    } else {
+    vector<uint64_t> cipherBlocks = parseMessage(line);
+    cout << "\nПеребор ключей...\n";
+    int asd = 0;
+    for (int k = 1; k <= 256; k++) {
+        uint64_t key = expandKey((uint8_t)k);
+        uint64_t subkeys[16];
+        generateSubkeys(key, subkeys);
+
+        int totalPrintable = 0, total = 0;
+        string result = "";
+        for (auto& block : cipherBlocks) {
+            uint64_t plain = des(block, subkeys, true);
+            result += toAscii(plain);
+            for (int i = 7; i >= 0; i--) {
+                char c = (plain >> (i * 8)) & 0xFF;
+                if (c >= 32 && c < 127) totalPrintable++;
+                total++;
+            }
+        }
+        
+        double ratio = (double)totalPrintable / total;
+        
+        if (ratio >= 0.8 && asd < 5) {
+            asd += 1;
+            cout << "Ключ " << k << " (" << (int)(ratio*100) << "%): " << result << "\n";
+        }
+        if(ratio == 1){asd = 10;}
+    }
+}
+}
