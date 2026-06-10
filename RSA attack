@@ -1,0 +1,64 @@
+#include <iostream>
+#include <cmath>
+#include <cstdint>
+using namespace std;
+
+long long powmod(long long base, long long exp, long long mod) {
+    long long result = 1;
+    base %= mod;
+    while (exp > 0) {
+        if (exp % 2 == 1) result = (__int128)result * base % mod;
+        base = (__int128)base * base % mod;
+        exp /= 2;
+    }
+    return result;
+}
+
+long long modinv(long long e, long long phi) {
+    long long d=0, x1=0, x2=1, y1=1, t=phi, r=e;
+    while (r != 0) {
+        long long q = t/r;
+        long long tmp = t - q*r; t=r; r=tmp;
+        tmp = x1 - q*x2; x1=x2; x2=tmp;
+        tmp = y1 - q*d;  y1=d;  d=tmp;
+    }
+    return (y1 + phi) % phi;
+}
+
+bool fermat_attack(long long N,
+                    long long& p, long long& q) {
+    long long a = (long long)ceil(sqrt((double)N));
+    for (int iter = 0; iter < 100000; iter++) {
+        long long b2 = a*a - N;
+        long long b  = (long long)round(sqrt((double)b2));
+        if (b*b == b2 && b > 0) {
+            p = a - b;
+            q = a + b;
+            return true;
+        }
+        a++;
+    }
+    return false;
+}
+
+int main() {
+    long long p_real = 10007, q_real = 10009;
+    long long N   = p_real * q_real;
+    long long phi = (p_real-1) * (q_real-1);
+    long long e   = 65537;
+    long long msg = 42;
+    long long enc = powmod(msg, e, N);
+
+    long long p_found, q_found;
+    if (fermat_attack(N, p_found, q_found)) {
+        long long phi_cr = (p_found-1) * (q_found-1);
+        long long d_cr   = modinv(e, phi_cr);
+        long long dec    = powmod(enc, d_cr, N);
+
+        cout << "p = " << p_found << ", q = " << q_found << endl;
+        cout << "d = " << d_cr << endl;
+        cout << "Расшифровано: " << dec << endl;
+     
+    }
+    return 0;
+}
